@@ -109,7 +109,9 @@ type Activity struct {
 	Countries  []Count
 	Signatures []Count
 	Sensitive  []Count
-	Groups     []ActivityGroup
+	// CatchAll — одна страница на любой путь; nil — не похоже или размеров ответов нет
+	CatchAll *CatchAll
+	Groups   []ActivityGroup
 	// TotalGroups — групп всего; Truncated — показаны не все
 	TotalGroups int
 	Truncated   bool
@@ -130,4 +132,23 @@ type ActivityGroup struct {
 	Last       time.Time
 	Signatures []string
 	Sensitive  string
+	// BytesMin/BytesMax — размер ответов группы; nil — в журнале размера нет
+	BytesMin, BytesMax *int
+	// ContentType — тип ответа (самый частый в группе); пусто — в журнале нет
+	ContentType string
+}
+
+// CatchAll — ответы 2xx одного размера на разные пути: сервер отдаёт одну страницу на любой
+// путь (заглушка, SPA). OtherPaths — пути, где 2xx другого размера: там ответ настоящий.
+type CatchAll struct {
+	Host        string // домен, где таких путей больше всего
+	Bytes       int
+	ContentType string
+	Paths       int
+	Requests    int
+	OtherPaths  int
+	// MainPageBytes/MainPageContentType — ответ 2xx на главную «/» этого домена у всех клиентов
+	// рядом по времени (самый частый); nil — заходов на главную не нашлось
+	MainPageBytes       *int
+	MainPageContentType string
 }

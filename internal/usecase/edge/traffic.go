@@ -556,6 +556,14 @@ func (c counter) top(n int) []model.Count {
 	return out[:min(len(out), n)]
 }
 
+// first — самое частое значение; пусто — значений нет.
+func (c counter) first() string {
+	if top := c.top(1); len(top) > 0 {
+		return top[0].Value
+	}
+	return ""
+}
+
 // details — коды, домены, User-Agent и страна адресов топа одним запросом (по частям, если
 // значений больше лимита; адрес, меняющий User-Agent на каждый запрос, — без User-Agent).
 func (r *run) details(base, rng string, clients []*clientAgg) map[string]*detailAgg {

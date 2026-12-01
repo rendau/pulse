@@ -144,13 +144,15 @@ func TestKnown(t *testing.T) {
 func TestParseRequest(t *testing.T) {
 	ts := time.Date(2026, 11, 23, 10, 0, 0, 0, time.UTC)
 	line := `{"ClientHost":"162.158.1.1","RequestHost":"shop.example.kz","RequestMethod":"GET","RequestPath":"/a/../b",` +
-		`"DownstreamStatus":404,"RouterName":"websecure-int-default-x@kubernetes","request_User-Agent":"curl/8",` +
+		`"DownstreamStatus":404,"DownstreamContentSize":0,"downstream_Content-Type":"Text/HTML; charset=utf-8","RouterName":"websecure-int-default-x@kubernetes","request_User-Agent":"curl/8",` +
 		`"request_Cf-Connecting-Ip":"2a03:32c0:e000:2545:1:2:3:4","request_Cf-Ipcountry":"KZ","StartLocal":"2026-11-23T15:30:00.5+05:00"}`
 	r, ok := ParseRequest(line, ts, "websecure-int-")
 	require.True(t, ok)
 	assert.Equal(t, "2a03:32c0:e000:2545:1:2:3:4", r.Client)
 	assert.Equal(t, "shop.example.kz", r.Host)
 	assert.Equal(t, 404, r.Status)
+	assert.Equal(t, new(0), r.Bytes, "нулевой размер — тоже размер")
+	assert.Equal(t, "text/html", r.ContentType)
 	assert.True(t, r.Internal)
 	assert.Equal(t, "KZ", r.Country)
 	assert.True(t, r.TS.Equal(time.Date(2026, 11, 23, 10, 30, 0, 500_000_000, time.UTC)))
@@ -159,6 +161,7 @@ func TestParseRequest(t *testing.T) {
 	r, ok = ParseRequest(`{"ClientHost":"198.51.100.7","RouterName":"websecure-int-x","DownstreamStatus":200}`, ts, "")
 	require.True(t, ok)
 	assert.Equal(t, "198.51.100.7", r.Client)
+	assert.Nil(t, r.Bytes)
 	assert.False(t, r.Internal)
 	assert.Equal(t, ts, r.TS)
 

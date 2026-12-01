@@ -31,6 +31,8 @@ type accessLine struct {
 	Method     string `json:"RequestMethod"`
 	Path       string `json:"RequestPath"`
 	Status     int    `json:"DownstreamStatus"`
+	Bytes      *int   `json:"DownstreamContentSize"`
+	CType      string `json:"downstream_Content-Type"`
 	Router     string `json:"RouterName"`
 	UserAgent  string `json:"request_User-Agent"`
 	Referer    string `json:"request_Referer"`
@@ -57,16 +59,18 @@ func ParseRequest(line string, ts time.Time, internalRouterPrefix string) (model
 	}
 
 	req := model.Request{
-		TS:        ts,
-		Client:    client,
-		Host:      a.Host,
-		Method:    a.Method,
-		Path:      a.Path,
-		Status:    a.Status,
-		Internal:  internalRouterPrefix != "" && strings.HasPrefix(a.Router, internalRouterPrefix),
-		UserAgent: a.UserAgent,
-		Referer:   a.Referer,
-		Country:   strings.TrimSpace(a.CfCountry),
+		TS:          ts,
+		Client:      client,
+		Host:        a.Host,
+		Method:      a.Method,
+		Path:        a.Path,
+		Status:      a.Status,
+		Bytes:       a.Bytes,
+		ContentType: mediaType(a.CType),
+		Internal:    internalRouterPrefix != "" && strings.HasPrefix(a.Router, internalRouterPrefix),
+		UserAgent:   a.UserAgent,
+		Referer:     a.Referer,
+		Country:     strings.TrimSpace(a.CfCountry),
 	}
 	for _, s := range []string{a.StartLocal, a.StartUTC} {
 		if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
@@ -75,6 +79,12 @@ func ParseRequest(line string, ts time.Time, internalRouterPrefix string) (model
 		}
 	}
 	return req, true
+}
+
+// mediaType — тип ответа без параметров («text/html; charset=utf-8» → «text/html»).
+func mediaType(s string) string {
+	s, _, _ = strings.Cut(s, ";")
+	return Clean(strings.ToLower(strings.TrimSpace(s)), 100)
 }
 
 // StatusClass — класс кода ответа: "2xx" … "5xx"; вне 100–599 — "other".

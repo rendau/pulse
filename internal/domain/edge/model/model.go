@@ -11,15 +11,19 @@ import (
 type Request struct {
 	TS time.Time
 	// Client — адрес клиента: заголовок Cloudflare (Cf-Connecting-Ip), иначе адрес соединения
-	Client    string
-	Host      string
-	Method    string
-	Path      string
-	Status    int
-	Internal  bool // пришёл через внутреннюю дверь (роутер внутренней точки входа)
-	UserAgent string
-	Referer   string
-	Country   string // страна по Cloudflare (Cf-Ipcountry), если домен за Cloudflare
+	Client string
+	Host   string
+	Method string
+	Path   string
+	Status int
+	// Bytes — размер ответа клиенту; nil — в строке журнала его нет
+	Bytes *int
+	// ContentType — тип ответа без параметров (text/html); пусто — в журнале нет
+	ContentType string
+	Internal    bool // пришёл через внутреннюю дверь (роутер внутренней точки входа)
+	UserAgent   string
+	Referer     string
+	Country     string // страна по Cloudflare (Cf-Ipcountry), если домен за Cloudflare
 }
 
 // Known — свой адрес или подсеть с меткой («офис», «выход кластера»).

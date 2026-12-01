@@ -234,6 +234,72 @@ func TestBuildActivityTruncationKeepsFlagged(t *testing.T) {
 	assert.Contains(t, paths, "/u/sync_perms")
 }
 
+func TestBuildActivityCatchAll(t *testing.T) {
+	t0 := time.Now()
+	req := func(path string, status int, bytes *int) edgeModel.Request {
+		return edgeModel.Request{TS: t0, Client: "1.2.3.4", Host: "Tender.example.kz", Method: "GET", Path: path, Status: status, Bytes: bytes,
+			ContentType: "text/html"}
+	}
+
+	// одна страница на любой путь, 301 не в счёт
+	a := buildActivity([]edgeModel.Request{
+		req("/admin", 200, new(4938)), req("/admin", 200, new(4938)), req("/.env.backup", 200, new(4938)),
+		req("/telescope", 200, new(4938)), req("/nova", 301, new(0)),
+	}, nil, 10)
+	require.NotNil(t, a.CatchAll)
+	assert.Equal(t, model.CatchAll{Host: "tender.example.kz", Bytes: 4938, ContentType: "text/html", Paths: 3, Requests: 4, OtherPaths: 0}, *a.CatchAll)
+	admin, _ := lo.Find(a.Groups, func(g model.ActivityGroup) bool { return g.Path == "/admin" })
+	assert.Equal(t, new(4938), admin.BytesMin)
+	assert.Equal(t, new(4938), admin.BytesMax)
+	assert.Equal(t, "text/html", admin.ContentType)
+
+	// 2xx другого размера — настоящий ответ, виден в other_paths и у группы
+	a = buildActivity([]edgeModel.Request{
+		req("/admin", 200, new(4938)), req("/login", 200, new(4938)), req("/telescope", 200, new(4938)),
+		req("/.env.backup", 200, new(812)),
+	}, nil, 10)
+	require.NotNil(t, a.CatchAll)
+	assert.Equal(t, 1, a.CatchAll.OtherPaths)
+	env, _ := lo.Find(a.Groups, func(g model.ActivityGroup) bool { return g.Path == "/.env.backup" })
+	assert.Equal(t, new(812), env.BytesMax)
+
+	// размеры разные или путей мало — так сказать нельзя
+	a = buildActivity([]edgeModel.Request{req("/a", 200, new(10)), req("/b", 200, new(20)), req("/c", 200, new(30))}, nil, 10)
+	assert.Nil(t, a.CatchAll)
+	a = buildActivity([]edgeModel.Request{req("/a", 200, new(10)), req("/b", 200, new(10))}, nil, 10)
+	assert.Nil(t, a.CatchAll)
+	// размера в журнале нет
+	a = buildActivity([]edgeModel.Request{req("/a", 200, nil), req("/b", 200, nil), req("/c", 200, nil)}, nil, 10)
+	assert.Nil(t, a.CatchAll)
+	assert.Nil(t, a.Groups[0].BytesMin)
+}
+
+func TestClientActivityCatchAllMainPage(t *testing.T) {
+	t0 := time.Date(2026, 12, 1, 2, 17, 0, 0, time.UTC)
+	entry := func(ts time.Time, client, path string, status, bytes int) lokiModel.Entry {
+		return lokiModel.Entry{TS: ts, Line: fmt.Sprintf(`{"ClientHost":%q,"RequestMethod":"GET","RequestHost":"tender.example.kz","RequestPath":%q,`+
+			`"DownstreamStatus":%d,"DownstreamContentSize":%d,"downstream_Content-Type":"text/html; charset=utf-8","RouterName":"websecure-x"}`,
+			client, path, status, bytes)}
+	}
+	entries := []lokiModel.Entry{
+		entry(t0, "198.51.100.7", "/admin", 200, 4938),
+		entry(t0.Add(time.Second), "198.51.100.7", "/.env.backup", 200, 4938),
+		entry(t0.Add(2*time.Second), "198.51.100.7", "/telescope", 200, 4938),
+		// главная у обычных посетителей
+		entry(t0.Add(-10*time.Minute), "203.0.113.9", "/", 200, 4938),
+		entry(t0.Add(-5*time.Minute), "203.0.113.10", "/", 200, 4938),
+		entry(t0.Add(-4*time.Minute), "203.0.113.10", "/", 304, 0),
+	}
+	u := newTestUsecase(&fakeLoki{streams: []lokiModel.Stream{{Entries: entries}}})
+	a, err := u.ClientActivity(context.Background(), &model.ActivityReq{Client: "198.51.100.7", Window: time.Hour, End: t0.Add(time.Minute)})
+	require.NoError(t, err)
+	require.NotNil(t, a.CatchAll)
+	assert.Equal(t, "tender.example.kz", a.CatchAll.Host)
+	assert.Equal(t, "text/html", a.CatchAll.ContentType)
+	assert.Equal(t, new(4938), a.CatchAll.MainPageBytes)
+	assert.Equal(t, "text/html", a.CatchAll.MainPageContentType)
+}
+
 // buildRequests — n обычных путей по 5 запросов и по одному запросу к /.env и /u/sync_perms.
 func buildRequests(t0 time.Time, n int) []edgeModel.Request {
 	var out []edgeModel.Request

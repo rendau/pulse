@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/samber/lo"
 
@@ -15,7 +17,15 @@ import (
 	"github.com/rendau/pulse/internal/usecase/edge/model"
 )
 
-const activityTopValues = 5
+const (
+	activityTopValues = 5
+	// mainPageAround — сколько до и после запросов адреса искать заходы на главную; mainPageLines —
+	// сколько последних строк взять
+	mainPageAround = 30 * time.Minute
+	mainPageLines  = 100
+	// catchAllMinPaths — столько разных путей с одним размером ответа 2xx — одна страница на любой путь
+	catchAllMinPaths = 3
+)
 
 func (u *Usecase) ClientActivity(ctx context.Context, req *model.ActivityReq) (*model.Activity, error) {
 	if err := u.check(); err != nil {
@@ -89,7 +99,50 @@ func (u *Usecase) ClientActivity(ctx context.Context, req *model.ActivityReq) (*
 	if linesTruncated {
 		result.CoveredFrom = covered
 	}
+	if c := result.CatchAll; c != nil && c.Host != "" {
+		c.MainPageBytes, c.MainPageContentType = u.mainPage(ctx, c.Host, result.FirstSeen.Add(-mainPageAround), result.LastSeen.Add(mainPageAround))
+	}
 	return result, nil
+}
+
+// mainPage — самый частый ответ 2xx на GET главной «/» домена у всех клиентов за [from, to]:
+// одна страница на любой путь того же размера и типа — это главная страница сайта. Ошибка
+// Loki или заходов нет — nil.
+func (u *Usecase) mainPage(ctx context.Context, host string, from, to time.Time) (*int, string) {
+	to = lo.Earliest(to, time.Now())
+	qctx, cancel := context.WithTimeout(ctx, u.conf.QueryTimeout)
+	defer cancel()
+	query := u.conf.Selector +
+		" |= " + strconv.Quote(`"`+edgeService.FieldHost+`":"`+host+`"`) +
+		" |= " + strconv.Quote(`"`+edgeService.FieldPath+`":"/"`)
+	streams, err := u.loki.QueryRange(qctx, query, from, to, mainPageLines)
+	if err != nil {
+		return nil, ""
+	}
+	sizes, types := map[int]int{}, counter{}
+	for _, s := range streams {
+		for _, e := range s.Entries {
+			r, ok := edgeService.ParseRequest(e.Line, e.TS, u.conf.InternalRouterPrefix)
+			if !ok || r.Bytes == nil || r.Method != "GET" || r.Path != "/" || r.Status < 200 || r.Status > 299 ||
+				!strings.EqualFold(r.Host, host) {
+				continue
+			}
+			sizes[*r.Bytes]++
+			if r.ContentType != "" {
+				types[r.ContentType]++
+			}
+		}
+	}
+	if len(sizes) == 0 {
+		return nil, ""
+	}
+	best := lo.MaxBy(lo.Keys(sizes), func(a, b int) bool {
+		if sizes[a] != sizes[b] {
+			return sizes[a] > sizes[b]
+		}
+		return a < b
+	})
+	return &best, types.first()
 }
 
 // activitySubstring — подстрока строки журнала с адресом: IPv4 и целый адрес — в кавычках, подсеть
@@ -114,6 +167,7 @@ type groupKey struct {
 func buildActivity(requests []edgeModel.Request, sensitive []string, maxGroups int) *model.Activity {
 	a := &model.Activity{Requests: len(requests)}
 	groups := map[groupKey]*model.ActivityGroup{}
+	types := map[groupKey]counter{}
 	statuses, hosts, agents, referers, countries, sigs, sens := counter{}, counter{}, counter{}, counter{}, counter{}, counter{}, counter{}
 
 	for _, r := range requests {
@@ -140,10 +194,22 @@ func buildActivity(requests []edgeModel.Request, sensitive []string, maxGroups i
 				Signatures: edgeService.MatchSignatures(r.Path)}
 			g.Sensitive, _ = lo.Find(sensitive, func(p string) bool { return strings.Contains(r.Path, p) })
 			groups[k] = g
+			types[k] = counter{}
 		}
 		g.Count++
 		g.First = lo.Earliest(g.First, r.TS)
 		g.Last = lo.Latest(g.Last, r.TS)
+		if r.ContentType != "" {
+			types[k][r.ContentType]++
+		}
+		if r.Bytes != nil {
+			if g.BytesMin == nil || *r.Bytes < *g.BytesMin {
+				g.BytesMin = new(*r.Bytes)
+			}
+			if g.BytesMax == nil || *r.Bytes > *g.BytesMax {
+				g.BytesMax = new(*r.Bytes)
+			}
+		}
 
 		statuses[edgeService.StatusClass(r.Status)]++
 		hosts[host]++
@@ -158,7 +224,12 @@ func buildActivity(requests []edgeModel.Request, sensitive []string, maxGroups i
 		}
 	}
 
-	all := lo.MapToSlice(groups, func(_ groupKey, g *model.ActivityGroup) model.ActivityGroup { return *g })
+	a.CatchAll = catchAll(requests)
+
+	all := lo.MapToSlice(groups, func(k groupKey, g *model.ActivityGroup) model.ActivityGroup {
+		g.ContentType = types[k].first()
+		return *g
+	})
 	a.TotalGroups = len(all)
 	if len(all) > maxGroups {
 		sort.Slice(all, func(i, j int) bool {
@@ -186,6 +257,61 @@ func buildActivity(requests []edgeModel.Request, sensitive []string, maxGroups i
 	a.Hosts, a.UserAgents, a.Referers = hosts.top(activityTopValues), agents.top(activityTopValues), referers.top(activityTopValues)
 	a.Countries, a.Signatures, a.Sensitive = countries.top(activityTopValues), sigs.top(len(sigs)), sens.top(len(sens))
 	return a
+}
+
+// catchAll — самый частый по числу путей размер ответа 2xx; одна страница на любой путь — если
+// этот размер у catchAllMinPaths и больше разных путей.
+func catchAll(requests []edgeModel.Request) *model.CatchAll {
+	type sizeStat struct {
+		paths    map[string]struct{}
+		requests int
+		hosts    counter
+		types    counter
+	}
+	sizes := map[int]*sizeStat{}
+	for _, r := range requests {
+		if r.Bytes == nil || r.Status < 200 || r.Status > 299 {
+			continue
+		}
+		st, ok := sizes[*r.Bytes]
+		if !ok {
+			st = &sizeStat{paths: map[string]struct{}{}, hosts: counter{}, types: counter{}}
+			sizes[*r.Bytes] = st
+		}
+		host := strings.ToLower(r.Host)
+		st.paths[host+" "+r.Path] = struct{}{}
+		st.requests++
+		st.hosts[host]++
+		if r.ContentType != "" {
+			st.types[r.ContentType]++
+		}
+	}
+	if len(sizes) == 0 {
+		return nil
+	}
+	best := lo.MaxBy(lo.Keys(sizes), func(a, b int) bool {
+		if len(sizes[a].paths) != len(sizes[b].paths) {
+			return len(sizes[a].paths) > len(sizes[b].paths)
+		}
+		return a < b
+	})
+	if len(sizes[best].paths) < catchAllMinPaths {
+		return nil
+	}
+	other := map[string]struct{}{}
+	for size, st := range sizes {
+		if size == best {
+			continue
+		}
+		for p := range st.paths {
+			if _, same := sizes[best].paths[p]; !same {
+				other[p] = struct{}{}
+			}
+		}
+	}
+	st := sizes[best]
+	return &model.CatchAll{Host: st.hosts.first(), Bytes: best, ContentType: st.types.first(),
+		Paths: len(st.paths), Requests: st.requests, OtherPaths: len(other)}
 }
 
 func flagged(g model.ActivityGroup) bool { return len(g.Signatures) > 0 || g.Sensitive != "" }

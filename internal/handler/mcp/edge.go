@@ -34,6 +34,8 @@ const getClientActivityDescription = `Что делал один адрес кл
 	`отмечены признаки взлома и чувствительные ручки; плюс коды, домены, User-Agent, Referer, страна. ` +
 	`Выбирай после get_edge_traffic, чтобы понять, атака ли это: перебор (одна ручка тысячи раз с 4xx), обход каталогов, ` +
 	`чтение документации API, вход и затем ручки прав, токенов, платежей. Групп не больше 200 (truncated). ` +
+	`Ответ 200 на служебный путь ещё не доступ: catch_all — сервер отдаёт одну страницу на любой путь (размер ответа один; ` +
+	`main_page_bytes — она же главная страница), настоящий ответ — 2xx другого размера или типа (bytes_min/bytes_max, content_type группы, other_paths). ` +
 	edgeUntrustedNote
 
 func (h *Handler) GetEdgeTraffic(ctx context.Context, _ *mcp.CallToolRequest, req dto.GetEdgeTrafficReq) (*mcp.CallToolResult, dto.EdgeTrafficRep, error) {
