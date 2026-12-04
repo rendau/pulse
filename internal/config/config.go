@@ -31,7 +31,7 @@ var Conf = struct {
 	MCPOAuthEnabled      bool          `env:"MCP_OAUTH_ENABLED" envDefault:"false"`
 	MCPPublicUrl         string        `env:"MCP_PUBLIC_URL"`
 	MCPOAuthSecret       string        `env:"MCP_OAUTH_SECRET"`
-	MCPOAuthRedirectUris []string      `env:"MCP_OAUTH_REDIRECT_URIS" envSeparator:"," envDefault:"https://claude.ai/api/mcp/auth_callback,https://claude.com/api/mcp/auth_callback,http://localhost,http://127.0.0.1"`
+	MCPOAuthRedirectUris []string      `env:"MCP_OAUTH_REDIRECT_URIS" envSeparator:"," envDefault:"https://claude.ai/api/mcp/auth_callback,https://claude.com/api/mcp/auth_callback,https://antigravity.google/oauth-callback,http://localhost,http://127.0.0.1"`
 	MCPOAuthAccessTTL    time.Duration `env:"MCP_OAUTH_ACCESS_TTL" envDefault:"1h"`
 	MCPOAuthRefreshTTL   time.Duration `env:"MCP_OAUTH_REFRESH_TTL" envDefault:"720h"`
 
