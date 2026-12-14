@@ -95,6 +95,9 @@ func mcpOAuthConfigCheck() error {
 	if !lo.ContainsBy(conf.MCPExternalTokens, func(t string) bool { return strings.TrimSpace(t) != "" }) {
 		return errors.New("MCP_OAUTH_ENABLED requires MCP_EXTERNAL_TOKENS: a connection is approved with one of them")
 	}
+	if conf.MCPOAuthKeyFailLimit > 0 && conf.MCPOAuthKeyFailWindow <= 0 {
+		return errors.New("MCP_OAUTH_KEY_FAIL_LIMIT requires a positive MCP_OAUTH_KEY_FAIL_WINDOW")
+	}
 	return nil
 }
 

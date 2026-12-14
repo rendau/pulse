@@ -202,6 +202,41 @@ func TestAuthorize(t *testing.T) {
 	})
 }
 
+// Порог общий на все адреса: исчерпан — согласие закрыто для всех, даже с верным ключом, до конца
+// окна; отказ ключа не требует.
+func TestKeyFailLimit(t *testing.T) {
+	uc := newTestUsecase(testKey)
+	now := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
+	uc.conf.KeyFailLimit, uc.conf.KeyFailWindow = 3, time.Hour
+	uc.keyGuard = newKeyGuard(3, time.Hour)
+	uc.keyGuard.now = func() time.Time { return now }
+	client := register(t, uc, "none")
+	try := func(key string) error {
+		_, err := uc.Authorize(context.Background(), authorizeReq(client.ClientId), key, true)
+		return err
+	}
+
+	// старая неудача выпадает из окна
+	require.ErrorIs(t, try("nope"), errs.OAuthInvalidKey)
+	now = now.Add(time.Hour)
+	require.ErrorIs(t, try("nope"), errs.OAuthInvalidKey)
+	require.ErrorIs(t, try("nope"), errs.OAuthInvalidKey)
+	approve(t, uc, client.ClientId)
+
+	require.ErrorIs(t, try("nope"), errs.OAuthInvalidKey)
+	assert.ErrorIs(t, try(testKey), errs.OAuthKeyLocked)
+	assert.ErrorIs(t, try("nope"), errs.OAuthKeyLocked)
+
+	_, err := uc.Authorize(context.Background(), authorizeReq(client.ClientId), "", false)
+	require.NoError(t, err)
+
+	now = now.Add(59 * time.Minute)
+	assert.ErrorIs(t, try(testKey), errs.OAuthKeyLocked)
+	now = now.Add(time.Minute)
+	approve(t, uc, client.ClientId)
+	require.ErrorIs(t, try("nope"), errs.OAuthInvalidKey)
+}
+
 func TestTokenFlow(t *testing.T) {
 	uc := newTestUsecase(testKey, "other-key")
 	client := register(t, uc, "none")

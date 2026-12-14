@@ -24,6 +24,7 @@ const (
 	OAuthNotEnabled     = Err("oauth_not_enabled")
 	OAuthInvalidRequest = Err("oauth_invalid_request")
 	OAuthInvalidKey     = Err("oauth_invalid_key")
+	OAuthKeyLocked      = Err("oauth_key_locked")
 )
 
 type ErrFull struct {

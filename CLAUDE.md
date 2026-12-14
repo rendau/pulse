@@ -51,7 +51,9 @@ MCP-сервер (streamable HTTP, `github.com/modelcontextprotocol/go-sdk`), Po
   - `oauth/` — OAuth 2.1 на MCP-порту (`MCP_OAUTH_ENABLED`, README «Вход через OAuth»): метаданные
     (RFC 9728/8414; если `MCP_PUBLIC_URL` с путём — под ним, в форме RFC и в корне), регистрация (RFC 7591),
     `/token`, `/revoke`, страница согласия `/authorize` (html/template; пользователей у pulse нет —
-    разрешает ключ доступа из `MCP_EXTERNAL_TOKENS`, не `MCP_AUTH_TOKEN`; неверный ключ — задержка 1 с).
+    разрешает ключ доступа из `MCP_EXTERNAL_TOKENS`, не `MCP_AUTH_TOKEN`; неверный ключ — задержка 1 с;
+    общий на все адреса порог неверных ключей закрывает согласие для всех на окно — `usecase/oauth/keyguard.go`:
+    атакующий с многими адресами счётчик на адрес обходит).
 - `internal/infra/httpx/` — единая фабрика http-клиентов (таймауты, лимиты; все клиенты только через неё).
 - `internal/infra/pulsekit/` — манифест сервиса по стандарту (`docs/service-manifest.md`) для самого pulse:
   `Depend(id, kind, target, critical, check).Affects("…")` — зависимость, что она ломает, и её фоновая
