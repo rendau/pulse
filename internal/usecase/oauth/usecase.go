@@ -43,6 +43,10 @@ type Config struct {
 	RedirectUris []string
 	AccessTTL    time.Duration
 	RefreshTTL   time.Duration
+	// KeyFailLimit неверных ключей за KeyFailWindow (со всех адресов вместе) закрывают согласие
+	// на KeyFailWindow; 0 — без порога.
+	KeyFailLimit  int
+	KeyFailWindow time.Duration
 }
 
 // Access — подключение, которым аутентифицирован запрос MCP.
@@ -58,6 +62,7 @@ type Usecase struct {
 	svc         ServiceI
 	clientCodec ClientCodecI
 	txm         TransactionManagerI
+	keyGuard    *keyGuard
 
 	touchMu   sync.Mutex
 	lastTouch map[string]time.Time
@@ -75,6 +80,7 @@ func New(conf Config, svc ServiceI, clientCodec ClientCodecI, txm TransactionMan
 		svc:         svc,
 		clientCodec: clientCodec,
 		txm:         txm,
+		keyGuard:    newKeyGuard(conf.KeyFailLimit, conf.KeyFailWindow),
 		lastTouch:   map[string]time.Time{},
 	}
 }

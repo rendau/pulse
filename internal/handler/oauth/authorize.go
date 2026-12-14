@@ -129,6 +129,12 @@ func (h *Handler) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 
 	redirectUrl, err := h.uc.Authorize(r.Context(), req, values.Get("key"), values.Get("action") == "allow")
 	if err != nil {
+		if errors.Is(err, errs.OAuthKeyLocked) {
+			slog.Warn("mcp oauth: consent page is locked", "client_name", info.ClientName, "client_ip", clientip.FromRequest(r))
+			page.Error = "Вход временно закрыт: слишком много неверных ключей. Попробуйте позже."
+			renderAuthorize(w, http.StatusTooManyRequests, page)
+			return
+		}
 		if errors.Is(err, errs.OAuthInvalidKey) {
 			slog.Warn("mcp oauth: wrong access key on the consent page",
 				"client_name", info.ClientName, "client_ip", clientip.FromRequest(r))

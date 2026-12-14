@@ -34,6 +34,10 @@ var Conf = struct {
 	MCPOAuthRedirectUris []string      `env:"MCP_OAUTH_REDIRECT_URIS" envSeparator:"," envDefault:"https://claude.ai/api/mcp/auth_callback,https://claude.com/api/mcp/auth_callback,http://localhost,http://127.0.0.1"`
 	MCPOAuthAccessTTL    time.Duration `env:"MCP_OAUTH_ACCESS_TTL" envDefault:"1h"`
 	MCPOAuthRefreshTTL   time.Duration `env:"MCP_OAUTH_REFRESH_TTL" envDefault:"720h"`
+	// столько неверных ключей за окно со всех адресов вместе закрывают страницу согласия на окно
+	// (на под); 0 — без порога
+	MCPOAuthKeyFailLimit  int           `env:"MCP_OAUTH_KEY_FAIL_LIMIT" envDefault:"30"`
+	MCPOAuthKeyFailWindow time.Duration `env:"MCP_OAUTH_KEY_FAIL_WINDOW" envDefault:"1h"`
 
 	// путь к yaml с правилами; отсутствие файла — не ошибка, берутся дефолты
 	RulesPath string `env:"RULES_PATH" envDefault:"./conf.yml"`

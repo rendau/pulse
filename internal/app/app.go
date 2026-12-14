@@ -511,6 +511,9 @@ func (a *App) Init() {
 				RedirectUris: config.Conf.MCPOAuthRedirectUris,
 				AccessTTL:    config.Conf.MCPOAuthAccessTTL,
 				RefreshTTL:   config.Conf.MCPOAuthRefreshTTL,
+
+				KeyFailLimit:  config.Conf.MCPOAuthKeyFailLimit,
+				KeyFailWindow: config.Conf.MCPOAuthKeyFailWindow,
 			},
 			oauthService,
 			domainOAuthServiceP.NewClientCodec(config.Conf.MCPOAuthSecret),

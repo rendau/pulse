@@ -166,7 +166,8 @@ func (u *Usecase) DescribeAuthorization(_ context.Context, req *AuthorizeReq) (*
 
 // Authorize записывает решение на странице согласия и возвращает адрес, куда вернуть браузер:
 // с кодом при согласии, с error=access_denied при отказе. Согласие — только с ключом доступа
-// из MCP_EXTERNAL_TOKENS (не внутренним токеном агента), иначе errs.OAuthInvalidKey.
+// из MCP_EXTERNAL_TOKENS (не внутренним токеном агента), иначе errs.OAuthInvalidKey; порог
+// неверных ключей исчерпан — errs.OAuthKeyLocked, ключ не проверяется.
 func (u *Usecase) Authorize(ctx context.Context, req *AuthorizeReq, key string, approve bool) (string, error) {
 	client, err := u.checkAuthorizeReq(req)
 	if err != nil {
@@ -182,7 +183,14 @@ func (u *Usecase) Authorize(ctx context.Context, req *AuthorizeReq, key string, 
 		}), nil
 	}
 
+	if until := u.keyGuard.locked(); !until.IsZero() {
+		return "", fmt.Errorf("%w: until %s", errs.OAuthKeyLocked, until.Format(time.RFC3339))
+	}
 	if !u.keyAllowed(key) {
+		if u.keyGuard.fail() {
+			slog.Error("oauth: consent locked: too many wrong access keys",
+				"limit", u.conf.KeyFailLimit, "window", u.conf.KeyFailWindow.String())
+		}
 		return "", errs.OAuthInvalidKey
 	}
 
